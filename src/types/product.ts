@@ -1,0 +1,1 @@
+export interface JewelleryProduct { id:string; slug:string; name:string; productCode:string; category:string; collection:string; metal:string; purity:string; stone:string; weight?:string; price?:number; priceOnRequest:boolean; description:string; thumbnail:string; images:string[]; featured:boolean; newArrival:boolean; }
