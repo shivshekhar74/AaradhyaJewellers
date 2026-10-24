@@ -1,0 +1,14 @@
+# Apache-compatible hosting only. Nginx needs its own server configuration.
+# Configure the /api/enquiry backend proxy separately before accepting enquiries.
+DirectoryIndex index.html
+RewriteEngine On
+
+# API requests and missing static assets must never receive the SPA HTML.
+RewriteRule ^api(?:/|$) - [END]
+RewriteRule ^(?:assets|images)(?:/|$) - [END]
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [END]
+
+# BrowserRouter direct navigation and refresh.
+RewriteRule ^ index.html [END]

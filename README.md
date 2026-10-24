@@ -1,5 +1,7 @@
 # Aaradhya Jewellers
 
+For Enhance Hosting, see [the deployment guide](docs/ENHANCE_DEPLOYMENT.md), including the required enquiry backend proxy, document-root confirmation, and production verification checklist. `.github/workflows/deploy.yml` builds and uploads an artifact only; it does not deploy.
+
 React + Vite + TypeScript jewellery catalogue. The existing enquiry modal, Contact page and general enquiry page all reuse `EnquiryForm`. There are no checkout or payment features.
 
 ## Development and verification

@@ -1,0 +1,21 @@
+# Reference only: hosting support must merge into the EXISTING virtual host.
+# Do not install as a standalone config or add duplicate location blocks.
+# The root must be the provider-confirmed document root for shravya.com.
+
+location / {
+    try_files $uri $uri/ /index.html;
+}
+
+location /assets/ {
+    try_files $uri =404;
+}
+
+location /images/ {
+    try_files $uri =404;
+}
+
+# Replace this block with a verified backend proxy before enabling enquiries.
+# Keep API requests outside the SPA fallback, including POST requests.
+location /api/ {
+    return 404;
+}

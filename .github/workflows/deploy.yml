@@ -1,0 +1,47 @@
+name: Build production artifact
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --include=dev
+      - run: npm test
+      - run: npm run build
+        env:
+          VITE_SITE_URL: https://shravya.com/
+          VITE_BUSINESS_EMAIL: ${{ vars.VITE_BUSINESS_EMAIL }}
+          VITE_BUSINESS_PHONE: ${{ vars.VITE_BUSINESS_PHONE }}
+          VITE_BUSINESS_HOURS: ${{ vars.VITE_BUSINESS_HOURS }}
+      - name: Check production files
+        run: |
+          test -s dist/index.html
+          test -s dist/images/aaradhya-logo.png
+          test -s dist/.htaccess
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aaradhya-jewellers-dist-${{ github.sha }}
+          path: dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
