@@ -1,4 +1,4 @@
-name: Build production artifact
+name: Build and deploy production
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: build-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -45,3 +45,35 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
+
+  deploy:
+    needs: build
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.ENHANCE_DEPLOYMENT_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: enhance-production
+      url: https://shravya.com/
+    concurrency:
+      group: enhance-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: aaradhya-jewellers-dist-${{ github.sha }}
+          path: dist/
+      - name: Verify target and upload static build over SSH
+        env:
+          ENHANCE_SSH_HOST: ${{ secrets.ENHANCE_SSH_HOST }}
+          ENHANCE_SSH_PORT: ${{ secrets.ENHANCE_SSH_PORT }}
+          ENHANCE_SSH_USER: ${{ secrets.ENHANCE_SSH_USER }}
+          ENHANCE_SSH_PRIVATE_KEY: ${{ secrets.ENHANCE_SSH_PRIVATE_KEY }}
+          ENHANCE_SSH_KNOWN_HOSTS: ${{ secrets.ENHANCE_SSH_KNOWN_HOSTS }}
+          ENHANCE_DEPLOY_PATH: ${{ secrets.ENHANCE_DEPLOY_PATH }}
+        run: bash scripts/deploy-enhance.sh

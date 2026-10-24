@@ -6,28 +6,30 @@ The frontend builds to `dist` with `npm run build`. React Router uses
 `BrowserRouter` and Vite uses its default root base `/`, appropriate for
 `https://shravya.com/`. No UI or business logic changes are required.
 
-The GitHub workflow `.github/workflows/deploy.yml` runs on pushes to `main`,
-pull requests, and manual dispatch. It uses Node 22, `npm ci --include=dev`,
-`npm test`, and `npm run build`, then uploads **only `dist/`** with a commit-specific
-artifact name. Hidden files are included so `.htaccess` is retained.
-It has read-only repository permissions and no hosting access.
-GitHub Actions must be enabled in the repository; commit/push these changes only
-when approved. The workflow has not yet been executed on GitHub.
+The GitHub workflow `.github/workflows/deploy.yml` builds on pushes to `main`,
+pull requests, and manual dispatch. `main` is the checked-out branch tracking
+`origin/main`. It uses Node 22, `npm ci --include=dev`, `npm test`, and
+`npm run build`, verifies `dist/index.html`, and uploads a commit-specific artifact.
+The deployment job downloads that exact artifact and uses rsync over key-authenticated
+SSH. Pull requests and manual runs on other branches cannot deploy.
 
-**Deployment directory: UNCONFIRMED. SSH/SFTP access: UNVERIFIED.**
-No server login, upload, deployment, or hosting settings change has been made.
-No executable SSH/SFTP deployment job is enabled: it must be prepared only after
-the directory and supported credentials have been verified.
+**Deployment directory: UNCONFIRMED. SSH access: UNVERIFIED.** No connection to
+production, hosting change, deployment, or push was performed for this update.
+The job is disabled until the repository Variable `ENHANCE_DEPLOYMENT_ENABLED`
+is set to the exact value `true` after setup and approval. This must be a repository
+Variable because the job's condition is evaluated before environment secrets are
+available. Missing secrets or failed remote verification stop deployment.
 
-Local verification: `npm ci --include=dev`, `npm run build`, and all six tests
-passed with the installed Node 24.16.0. The generated entry assets, logo, copied
-`.htaccess`, and absence of API/source environment files in `dist` were checked.
-Node 22 is configured in CI and `.nvmrc`; a local Node 22 run could not be completed
-in this environment. No TypeScript or build errors were found.
-Live verification of shravya.com could not be completed: the local request could
-not resolve the hostname, and the web fetch was unavailable. This does not
-establish whether the public site's DNS is broken; verify from your network and
-the hosting panel. Server rewrite/proxy behavior still requires production checks.
+The production environment is `enhance-production`. Configure its branch restriction
+and reviewer rules before enabling deployment. If approval is required for each
+release, retain required reviewers; otherwise, enabling the variable after approval
+allows future pushes to `main` to deploy automatically. GitHub plan/repository
+visibility can limit environment protection features.
+
+The SSH transport requires remote shell access, Bash, `realpath`, `find`, and rsync
+with `--protect-args` support on the server, plus key authentication. An SFTP-only
+account cannot run this workflow; ask your provider to enable restricted website
+SSH/rsync access. No shell/password workaround is enabled.
 
 ## Confirm these details in Enhance before uploading
 
@@ -140,52 +142,103 @@ static upload. Check them in the production browser. Keep older hashed assets
 during rollout so visitors with the previous page open can load lazy chunks.
 Avoid long-lived caching for `index.html`; hashed assets can be cached long-term.
 
-## Manual upload after approval
+## Step-by-step automatic deployment setup
 
-1. Build/test under Node 22 or download the successful commit's Actions artifact.
-   Extract it locally and confirm `index.html`, `assets/`, `images/`, and
-   `.htaccess` are present (enable hidden files in your SFTP client).
-2. Obtain approval for the exact destination and the routing/backend changes.
-3. Upload the **contents** of `dist`, not an enclosing `dist` directory, into the
-   confirmed document root. Upload hashed assets/images first and `index.html`
-   last; retain old assets. Do not use a destructive sync/delete. Resolve any old
-   default index files and existing `.htaccess` deliberately with the provider.
-4. Apply only the approved proxy/fallback settings; do not start Vite dev or
-   preview as the production server, and do not reuse port 3000 blindly.
-5. Purge the relevant CDN/page cache if present after verifying the new files.
-   Keep the previous artifact/configuration for rollback.
+1. Complete the Enhance checks above and obtain approval for the exact destination,
+   routing changes, and automatic deployment. Back up the existing files and server
+   configuration outside the document root. No path is supplied or guessed here.
+2. Confirm the **canonical absolute SSH filesystem path** with the provider using
+   `realpath`. Use that exact path without a trailing slash in the deployment secret.
+   The script rejects root/common parent directories, the SSH user's home directory,
+   paths with spaces/metacharacters, noncanonical paths, and symlinks anywhere under
+   the target. Ask support to resolve incompatible layouts rather than bypass checks.
+3. After verifying that this physical directory is the document root for shravya.com,
+   have the administrator create `.aaradhya-deploy-target` **inside that directory**,
+   with exactly `shravya.com` followed by an optional newline. Do not create the
+   marker in an unverified path just to make the job pass. It is an identity check,
+   not a credential. The workflow never creates a remote directory or marker.
+4. Have support install/merge SPA fallback and the `/api/enquiry` proxy. For Apache,
+   use `dist/.htaccess` as the reference; for Nginx, use the example above. The SSH
+   upload deliberately **excludes `.htaccess`**, preserving host-managed redirects,
+   proxy rules, and security settings. This one-time setup must be verified before
+   enabling the job. The artifact still includes `.htaccess` for review/manual setup.
+5. Create a dedicated website deployment SSH key and authorize the public half for
+   the restricted website user. Do not use root. The supplied script uses an
+   unencrypted private key stored only as a GitHub Secret, with no password prompts;
+   passphrase-protected keys would require a separately reviewed agent setup.
+   Obtain trusted SSH host keys from the provider; do not trust an unauthenticated
+   `ssh-keyscan` result or disable host checking.
+6. GitHub → repository Settings → Environments → create `enhance-production`.
+   Restrict deployment branches to `main`; configure required reviewers if desired
+   and supported by your plan. Add the environment Secrets below.
+7. Set optional public repository Variables described above. Leave the repository
+   Variable `ENHANCE_DEPLOYMENT_ENABLED` unset/false until approval to activate.
+   Commit/push the reviewed changes only after approval. With the variable disabled,
+   pushes still build/test and upload an artifact without accessing production.
+8. After approval, set `ENHANCE_DEPLOYMENT_ENABLED=true`. Use Actions →
+   **Build and deploy production** → **Run workflow** → select `main` for the first
+   deployment. Future pushes to `main` deploy after tests/build and any configured
+   environment review. `workflow_dispatch` on another branch builds only.
+9. Complete the verification checklist below. Setting the enable variable back to
+   `false` disables future deployment jobs; cancel any already-running job separately.
+   Do not leave an older run awaiting approval if a newer release supersedes it.
 
-## Optional future SSH/SFTP automation
+Required `enhance-production` environment Secrets:
 
-Only after the access and path checks above, prepare a separate manual deployment
-workflow. Use a protected GitHub Environment named `enhance-production`, restrict
-it to the approved production branch, and require reviewer approval where the
-repository's GitHub plan supports it. Do not deploy from pull requests. Review the
-concrete upload workflow before enabling it.
-
-Proposed environment Secrets (not currently referenced by the build workflow):
-
-| Secret | Verified value required |
+| Secret | Value |
 | --- | --- |
-| `ENHANCE_SSH_HOST` | Provider-confirmed SSH/SFTP hostname |
-| `ENHANCE_SSH_PORT` | Provider-confirmed port; do not assume 22 |
-| `ENHANCE_SSH_USER` | Restricted website deployment user |
-| `ENHANCE_SSH_PRIVATE_KEY` | Dedicated deployment key, public half authorized server-side |
-| `ENHANCE_SSH_KNOWN_HOSTS` | Trusted host-key entry; nonstandard ports use `[host]:port` |
-| `ENHANCE_DEPLOY_PATH` | Verified absolute SSH path, or verified SFTP path for SFTP-only access |
+| `ENHANCE_SSH_HOST` | Provider-confirmed SSH hostname or IP, without a protocol |
+| `ENHANCE_SSH_PORT` | Confirmed numeric SSH port; never assumed |
+| `ENHANCE_SSH_USER` | Restricted website SSH user |
+| `ENHANCE_SSH_PRIVATE_KEY` | Full dedicated private key, including header/footer and actual newlines |
+| `ENHANCE_SSH_KNOWN_HOSTS` | Trusted known-hosts entries; nonstandard ports use `[host]:port` |
+| `ENHANCE_DEPLOY_PATH` | Provider-confirmed canonical absolute SSH document root, no trailing slash |
 
-The future job should rebuild/test the approved revision or select its exact
-successful artifact, fail on missing secrets or an empty/root destination, use
-`StrictHostKeyChecking=yes` with the trusted known-hosts file, and a restricted
-temporary private-key file removed on completion. Never use
-`StrictHostKeyChecking=no`, an unverified `ssh-keyscan`, root login, passwords in
-commands, or `rsync --delete`. Validate destination identity before writing;
-upload assets before HTML and retain a rollback copy. SFTP-only accounts may not
-support shell commands or rsync, so choose the transport only after verifying
-capabilities. If key passphrases are required, plan secure agent/passphrase
-handling separately; no password/passphrase workflow is assumed.
+Resend variables belong on the backend and are not needed in GitHub for this build.
+Do not put credentials in repository Variables, workflow inputs, source, or chat.
+
+### Transfer behavior and recovery
+
+`scripts/deploy-enhance.sh` verifies required settings, local build files, SSH host
+identity, remote rsync availability, path canonicalization, permissions, and the
+remote domain marker **before uploading**. It refuses symbolic links under the
+remote target to avoid writing through them. The target must be dedicated to this
+site and must not be modified by another deployment process during a release.
+Turn off competing Enhance GitHub Deploy automation after approval if it writes to
+this same directory.
+
+SSH is noninteractive, uses strict known-host verification, and never prints
+credentials or connection/path values. Temporary local key/config files are
+restricted and removed on normal completion or script failure. Low-level diagnostic
+output stays in temporary files and is removed too; failures give generic guidance.
+Use provider-assisted diagnostics rather than enabling shell tracing with secrets.
+
+Rsync transfers only the built `dist` contents, excluding host-managed `.htaccess`.
+It uses checksums, retains old remote files/assets, and has no `--delete` option.
+Existing files with matching names (including the logo and `index.html`) are updated;
+no unrelated files are pruned. Assets transfer successfully before HTML is published.
+Deployment runs are serialized and running uploads are not canceled by newer pushes.
+This is not a transaction across every file: an interrupted upload may update some
+assets while retaining old HTML. Old hashed assets remain available for open clients.
+
+Resolve any default `index.php` or other old landing page through separately approved
+hosting configuration; this workflow does not delete it. Verify `index.html` has
+precedence. For rollback, rerun a reviewed previous revision through a controlled
+release on `main`, or restore the prior artifact/configuration manually with approval.
+Automatic rollback and automatic production email tests are not performed.
+Retain previous artifacts and an external backup. Any future cleanup of old files
+requires explicit deletion approval.
 
 ## Production verification checklist
+
+Local validation for this update: the production build and all 11 tests passed
+using the installed Node 24.16.0. Five deployment tests use a local simulated SSH
+endpoint and transfer stub; they make no network connections. They cover invalid
+credentials/paths, missing or wrong domain markers, remote symlinks, transfer order,
+preservation of configuration/files, and failure before publishing HTML. Workflow
+YAML and Bash syntax checks also passed. CI uses Node 22 as required; a local
+Node 22 run and a real Enhance transfer remain unverified. The generated entry
+assets, logo, and `.htaccess` reference are present in `dist`.
 
 - [ ] `https://shravya.com/` shows Aaradhya Jewellers, with valid TLS and the chosen
   canonical hostname. Verify DNS, proxy path, document root and cache if the old
